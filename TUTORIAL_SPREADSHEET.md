@@ -15,7 +15,7 @@ Dengan menyambungkan aplikasi ini ke **Google Spreadsheet (Google Sheets)**, sel
 2. Di editor Apps Script, **hapus seluruh kode bawaan** (`function myFunction() {}`).
 3. Buka file [google-apps-script/Code.gs](google-apps-script/Code.gs) di folder aplikasi (atau klik tombol **📋 Salin Kode Apps Script** di dalam **Panel Pengawas**).
 4. Tempelkan seluruh kode tersebut ke editor Apps Script, lalu tekan **`Ctrl + S`** (Windows) atau **`Cmd + S`** (Mac) untuk menyimpan.
-   - *(Opsional)* Beri nama project Apps Script, misalnya `Webhook SAS Lampung 9`.
+   - *(Opsional)* Beri nama project Apps Script, misalnya `Webhook SAS Lampung 8`.
 
 ---
 

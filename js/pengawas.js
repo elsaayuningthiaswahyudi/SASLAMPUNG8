@@ -35,6 +35,7 @@
   const cfgShowScore = document.getElementById("cfgShowScore");
   const cfgSpreadsheetUrl = document.getElementById("cfgSpreadsheetUrl");
   const cfgSavedMsg = document.getElementById("cfgSavedMsg");
+  const sheetConnectionBadge = document.getElementById("sheetConnectionBadge");
   const sheetStatusMsg = document.getElementById("sheetStatusMsg");
   const btnTestSheet = document.getElementById("btnTestSheet");
   const btnSyncToSheet = document.getElementById("btnSyncToSheet");
@@ -62,6 +63,13 @@
   const cameraBridgeStatus = document.getElementById("cameraBridgeStatus");
   const cameraGalleryGrid = document.getElementById("cameraGalleryGrid");
   const btnClearCamera = document.getElementById("btnClearCamera");
+
+  function updateSheetBadge(status, text) {
+    if (!sheetConnectionBadge) return;
+    sheetConnectionBadge.className =
+      status === "ok" ? "badge badge-ok" : status === "bad" ? "badge badge-bad" : "badge badge-warn";
+    sheetConnectionBadge.textContent = text;
+  }
 
   function showSheetStatus(type, msg) {
     sheetStatusMsg.className = `alert-box alert-${type}`;
@@ -121,20 +129,27 @@
 
     const isOnlineStaticHost =
       location.protocol.startsWith("http") && !["localhost", "127.0.0.1"].includes(location.hostname);
-    if (isOnlineStaticHost && !activeSpreadsheetUrl) {
-      showSheetStatus(
-        "danger",
-        `Portal berjalan online (${location.hostname}) tanpa server lokal. Tempel URL Web App Google Spreadsheet (/exec), klik Simpan Pengaturan, lalu bagikan link lewat '🔗 Salin Link Ujian Siswa' (atau isi spreadsheetWebhookUrl di js/questions.js) agar jawaban semua siswa otomatis masuk.`
-      );
-    } else if (
-      isOnlineStaticHost &&
-      activeSpreadsheetUrl &&
-      !(window.EXAM_METADATA?.spreadsheetWebhookUrl || "").trim()
-    ) {
-      showSheetStatus(
-        "info",
-        `URL Spreadsheet tersimpan di browser ini. Pastikan siswa membuka link dari tombol '🔗 Salin Link Ujian Siswa' ATAU isi spreadsheetWebhookUrl di js/questions.js lalu push ke GitHub agar semua siswa di ${location.hostname} otomatis tersambung.`
-      );
+    if (!activeSpreadsheetUrl) {
+      updateSheetBadge("warn", "🟡 Spreadsheet Belum Tersambung");
+      if (isOnlineStaticHost) {
+        showSheetStatus(
+          "danger",
+          `Portal berjalan online (${location.hostname}) tanpa server lokal. Tempel URL Web App Google Spreadsheet (/exec), klik Simpan Pengaturan, lalu bagikan link lewat '🔗 Salin Link Ujian Siswa' (atau isi spreadsheetWebhookUrl di js/questions.js) agar jawaban semua siswa otomatis masuk.`
+        );
+      } else {
+        showSheetStatus(
+          "info",
+          "Google Spreadsheet belum disambungkan. Klik '📖 Tutorial Spreadsheet' untuk memasang URL Web App (/exec) agar seluruh jawaban siswa otomatis tersimpan ke Spreadsheet terpusat."
+        );
+      }
+    } else {
+      updateSheetBadge("ok", "🟢 URL Spreadsheet Terpasang");
+      if (isOnlineStaticHost && !(window.EXAM_METADATA?.spreadsheetWebhookUrl || "").trim()) {
+        showSheetStatus(
+          "info",
+          `URL Spreadsheet tersimpan di browser ini. Pastikan siswa membuka link dari tombol '🔗 Salin Link Ujian Siswa' ATAU isi spreadsheetWebhookUrl di js/questions.js lalu push ke GitHub agar semua siswa di ${location.hostname} otomatis tersambung.`
+        );
+      }
     }
   }
 
@@ -167,6 +182,11 @@
     }
     cfgSavedMsg.classList.remove("hidden");
     setTimeout(() => cfgSavedMsg.classList.add("hidden"), 2500);
+    if (activeSpreadsheetUrl) {
+      updateSheetBadge("ok", "🟢 URL Spreadsheet Terpasang");
+    } else {
+      updateSheetBadge("warn", "🟡 Spreadsheet Belum Tersambung");
+    }
     const isOnlineStaticHost =
       location.protocol.startsWith("http") && !["localhost", "127.0.0.1"].includes(location.hostname);
     if (
@@ -351,6 +371,7 @@
           const data = await res.json();
           if (data && data.ok && Array.isArray(data.submissions)) {
             sheetReadable = true;
+            updateSheetBadge("ok", `🟢 Terhubung Spreadsheet (${data.submissions.length} data)`);
             if (data.spreadsheetUrl) saveSheetViewUrl(data.spreadsheetUrl);
             sources.push(`Google Spreadsheet ✓ (${data.submissions.length} data)`);
             data.submissions.forEach((s) => {
@@ -360,14 +381,19 @@
               }
             });
           } else {
+            updateSheetBadge("bad", "🔴 Respon Spreadsheet Error");
             sources.push(`Google Spreadsheet (error: ${data?.error || "respon tidak valid"})`);
           }
         } else {
+          updateSheetBadge("bad", `🔴 Spreadsheet HTTP ${res.status}`);
           sources.push(`Google Spreadsheet (HTTP ${res.status})`);
         }
       } catch (_) {
+        updateSheetBadge("bad", "🔴 Gagal Baca Spreadsheet");
         sources.push("Google Spreadsheet (gagal baca — cek deploy 'Anyone' & URL /exec)");
       }
+    } else {
+      updateSheetBadge("warn", "🟡 Spreadsheet Belum Tersambung");
     }
 
     if (sheetUrl && sheetReadable && !autoSyncBusy) {
@@ -379,7 +405,18 @@
           if (autoSent > 0) {
             unsynced.forEach((s) => {
               s.fromSpreadsheet = true;
+              s.syncedToSheet = true;
             });
+            try {
+              const localList = JSON.parse(localStorage.getItem(STORAGE_SUBMISSIONS_KEY) || "[]");
+              if (Array.isArray(localList)) {
+                const syncedIds = new Set(unsynced.map((u) => u.id));
+                const updated = localList.map((item) =>
+                  item && syncedIds.has(item.id) ? Object.assign({}, item, { syncedToSheet: true }) : item
+                );
+                localStorage.setItem(STORAGE_SUBMISSIONS_KEY, JSON.stringify(updated));
+              }
+            } catch (_) {}
             showSheetStatus(
               "success",
               `${autoSent} data peserta lokal otomatis disinkronkan ke Google Spreadsheet.`

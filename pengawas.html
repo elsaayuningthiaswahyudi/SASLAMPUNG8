@@ -75,7 +75,10 @@
     <!-- Config Card -->
     <div class="card" style="margin-bottom: 22px;">
       <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
-        <h2 class="card-title" style="margin:0;">⚙️ Pengaturan Ujian &amp; Koneksi Google Spreadsheet</h2>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+          <h2 class="card-title" style="margin:0;">⚙️ Pengaturan Ujian &amp; Koneksi Google Spreadsheet</h2>
+          <span id="sheetConnectionBadge" class="badge badge-warn">🟡 Spreadsheet Belum Tersambung</span>
+        </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" id="btnOpenTutorial" class="btn btn-gold btn-sm">📖 Tutorial Spreadsheet</button>
           <button type="button" id="btnCopyAppsScript" class="btn btn-outline btn-sm">📋 Salin Kode Apps Script</button>

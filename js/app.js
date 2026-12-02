@@ -226,6 +226,16 @@
     }
   }
 
+  function removePendingSheetSync(id) {
+    try {
+      const queue = JSON.parse(localStorage.getItem(STORAGE_PENDING_SHEET_KEY) || "[]");
+      if (!Array.isArray(queue)) return;
+      const next = queue.filter((p) => p && p.id !== id);
+      if (next.length === 0) localStorage.removeItem(STORAGE_PENDING_SHEET_KEY);
+      else localStorage.setItem(STORAGE_PENDING_SHEET_KEY, JSON.stringify(next));
+    } catch (_) {}
+  }
+
   async function flushPendingSheetSync() {
     const sheetUrl = getActiveSpreadsheetUrl();
     if (!sheetUrl) return;
@@ -238,8 +248,17 @@
     }
     const remaining = [];
     for (const item of queue) {
-      const result = await postPayloadToSpreadsheet(sheetUrl, item);
-      if (!result.ok) remaining.push(item);
+      const payload = Object.assign({}, item);
+      delete payload._unverifiedTries;
+      const result = await postPayloadToSpreadsheet(sheetUrl, payload);
+      if (!result.ok) {
+        remaining.push(item);
+      } else if (!result.verified) {
+        const tries = (item._unverifiedTries || 0) + 1;
+        if (tries < 2) {
+          remaining.push(Object.assign({}, payload, { _unverifiedTries: tries }));
+        }
+      }
     }
     try {
       if (remaining.length === 0) localStorage.removeItem(STORAGE_PENDING_SHEET_KEY);
@@ -764,22 +783,33 @@
         )
       : Promise.resolve({ savedLocal: false, sentServer: false, sentPeer: false });
 
-    let serverSaved = false;
-    if (location.protocol.startsWith("http")) {
-      try {
-        const srvRes = await fetch("/api/submissions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(cleanRecord)
-        });
-        serverSaved = srvRes.ok;
-      } catch (_) {}
-    }
+    const isLocalHost = ["localhost", "127.0.0.1"].includes(location.hostname);
+    const serverPromise =
+      location.protocol.startsWith("http") && (isLocalHost || !location.hostname.endsWith("github.io"))
+        ? fetch("/api/submissions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(cleanRecord)
+          })
+            .then((r) => r.ok)
+            .catch(() => false)
+        : Promise.resolve(false);
 
     if (sheetUrl) {
+      queuePendingSheetSync(cleanRecord);
+
       const prioritySnaps = proctor.snapshots.filter((s) => s.tag !== "periodic");
       const periodicSnaps = proctor.snapshots.filter((s) => s.tag === "periodic");
-      const relaySnaps = [...prioritySnaps, ...periodicSnaps].slice(0, 8);
+      const candidateSnaps = [...prioritySnaps, ...periodicSnaps].slice(0, 12);
+      const relaySnaps = [];
+      let totalRelayBytes = 0;
+      for (const snap of candidateSnaps) {
+        const approxSize = JSON.stringify(snap).length;
+        if (relaySnaps.length > 0 && totalRelayBytes + approxSize > 420000) break;
+        relaySnaps.push(snap);
+        totalRelayBytes += approxSize;
+      }
+
       const relayPromise =
         relaySnaps.length > 0
           ? postPayloadToSpreadsheet(sheetUrl, {
@@ -789,16 +819,23 @@
             })
           : Promise.resolve({ ok: false });
 
-      const sheetResult = await postPayloadToSpreadsheet(sheetUrl, cleanRecord);
-      if (sheetResult.ok) {
+      const [serverSaved, sheetResult, camResult, relayResult] = await Promise.all([
+        serverPromise,
+        postPayloadToSpreadsheet(sheetUrl, cleanRecord),
+        cameraPromise,
+        relayPromise
+      ]);
+
+      if (sheetResult.ok && sheetResult.verified) {
         cleanRecord.syncedToSheet = true;
+        removePendingSheetSync(cleanRecord.id);
         saveSubmissionsSafely(existingList);
         flushPendingSheetSync();
-      } else {
-        queuePendingSheetSync(cleanRecord);
+      } else if (sheetResult.ok) {
+        cleanRecord.syncedToSheet = true;
+        saveSubmissionsSafely(existingList);
       }
 
-      const [camResult, relayResult] = await Promise.all([cameraPromise, relayPromise]);
       const camConfirmed = Boolean(
         (camResult && (camResult.sentServer || camResult.sentPeer)) || (relayResult && relayResult.ok)
       );
@@ -819,7 +856,7 @@
         }
       }
     } else {
-      const camResult = await cameraPromise;
+      const [serverSaved, camResult] = await Promise.all([serverPromise, cameraPromise]);
       if (resSyncStatus) {
         const camConfirmed = Boolean(camResult && (camResult.sentServer || camResult.sentPeer));
         resSyncStatus.className = camConfirmed || serverSaved ? "alert-box alert-success" : "alert-box alert-info";
